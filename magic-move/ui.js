@@ -5,16 +5,17 @@
  *   Shift          Move's own, and shows Move's screen while held
  *   Back           leave
  *
- * All the rest is Move's, lights included (Schwung's "co-run"). dsp.so serves the page and
- * makes the sound; this file shows where the page is, and what the hand does. Sharing Move
- * like this is learned from SHMOVE by clownbaby.
+ * All the rest is Move's, lights included (Schwung's "co-run"). The page is on the web, and
+ * finds Move by the address in the code; dsp.so talks to it and makes the sound. This file
+ * shows the code, and what the hand does. Sharing Move like this is learned from SHMOVE by
+ * clownbaby.
  */
 
 import { MidiCC, MoveBack, MoveShift } from '/data/UserData/schwung/shared/constants.mjs';
 import { announce } from '/data/UserData/schwung/shared/screen_reader.mjs';
-import { qrFor, drawQr, plateSize, hostLines, QR_SCALE } from '/data/UserData/schwung/shared/connect_screen.mjs';
+import { qrFor, drawQr, QR_SCALE } from '/data/UserData/schwung/shared/connect_screen.mjs';
 
-const PORT = 7443;
+const PAGE = 'https://phixofor.github.io/schwung-magic-move/', PORT = 7443;
 const FEATURES = '/data/UserData/schwung/config/features.json';
 const POLL_MS = 40, DRAW_MS = 60, LOOK_MS = 1000, LOAD_MS = 5000;
 /* The scales of Move, by the names it gives them. Any other: all twelve notes. */
@@ -51,7 +52,6 @@ function keyOfSet() {
 function look() {
     const now = String(host_get_device_ip() || '');
     if (now !== ip) { ip = now; dirty = true; }
-    if (ip) tellIfNew('ip', ip);
     tellIfNew('key', keyOfSet());
 }
 
@@ -95,7 +95,13 @@ function share() {
 }
 
 /* ---------- the screen ---------- */
-const canvas = { fillRect: (a, b, w, h, c) => fill_rect(a, b, w, h, c), print: (a, b, s, c) => print(a, b, s, c), textWidth: s => text_width(s) };
+/* 4 bytes in base64url, as docs/index.html reads them */
+function short(ip) {
+    const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', n = ip.split('.').reduce((v, b) => v * 256 + Number(b), 0);
+    return [26, 20, 14, 8, 2].map(s => abc[Math.floor(n / 2 ** s) % 64]).join('') + abc[n % 4 * 16];
+}
+/* The code is 58 pixels of 64, so its margin runs off the screen: only what is on it is drawn. */
+const canvas = { fillRect(a, b, w, h, c) { const x0 = Math.max(0, a), y0 = Math.max(0, b); fill_rect(x0, y0, Math.min(128, a + w) - x0, Math.min(64, b + h) - y0, c); } };
 const middle = (s, y) => print(Math.floor((128 - text_width(s)) / 2), y, s, 1);
 function message(a, b) {
     clear_screen();
@@ -106,9 +112,8 @@ function message(a, b) {
 }
 function drawCode() {
     clear_screen();
-    const symbol = qrFor('https://' + ip + ':' + PORT), plate = plateSize(symbol), left = plate + 4;
-    drawQr(canvas, symbol, 0, Math.floor((64 - plate) / 2), QR_SCALE);
-    ['Scan with', 'your phone', '', ...hostLines(ip, s => text_width(s) <= 128 - left), ':' + PORT].forEach((s, i) => { if (s) print(left, 6 + i * 9, s, 1); });
+    drawQr(canvas, qrFor(PAGE + '#' + short(ip)), -1, -1, QR_SCALE);
+    ['Scan with', 'your phone', '', 'It has to', 'be on the', 'same WiFi'].forEach((s, i) => { if (s) print(68, 6 + i * 9, s, 1); });
 }
 function drawHand() {
     clear_screen();
@@ -126,7 +131,7 @@ function drawHand() {
     }
 }
 function draw() {
-    if (server === 3) message("Can't make the page");
+    if (server === 3) message("Can't start");
     else if (server === 2) message('Port ' + PORT + ' is in use', 'Restart Move');
     else if (!ip) message('No network.', 'Join WiFi first');
     else if (!server) message('One moment...');

@@ -1,7 +1,7 @@
 /*
  * Magic Move -- the phone in your hand plays the sound of Move.
  *
- * web.h serves a page to the phone and gets its motion back; fx.h does it to the sound.
+ * rtc.h gets the motion from the page on the phone; fx.h does it to the sound.
  * Loaded as an effect at the end of the chain, so it hears everything Move plays, after the
  * volume knob. Our own voice therefore has to follow that knob by itself.
  */
@@ -10,7 +10,7 @@
 #define MOVE_INFO_NO_READER
 #include "host/move_info.h"
 #include "fx.h"
-#include "web.h"
+#include "rtc.h"
 
 /* Exported by Schwung; weak, so an older Schwung without it still loads us. */
 extern int schwung_move_info(move_info_t *out, size_t cap) __attribute__((weak));
@@ -52,23 +52,22 @@ static void process(void *i, int16_t *io, int frames)
 
 static void *create(const char *dir, const char *json)
 {
-    (void)json;
+    (void)dir; (void)json;
     memset(&S, 0, sizeof S);
     fx_reset();
-    return web_start(dir) ? &S : NULL;
+    return rtc_start() ? &S : NULL;
 }
-static void destroy(void *i) { (void)i; web_stop(); }
+static void destroy(void *i) { (void)i; rtc_stop(); }
 static void on_midi(void *i, const uint8_t *m, int len, int source) { (void)i; (void)m; (void)len; (void)source; }
 
-/* ip: "192.168.1.5"; key: "root notes", the notes as bits */
+/* key: "root notes", the notes as bits */
 static void set_param(void *i, const char *key, const char *val)
 {
-    unsigned a, b, c, d;
+    unsigned a, b;
     (void)i;
-    if (!strcmp(key, "ip")) { if (sscanf(val, "%u.%u.%u.%u", &a, &b, &c, &d) == 4 && (a | b | c | d) < 256) atomic_store(&W.ip, a << 24 | b << 16 | c << 8 | d); }
-    else if (!strcmp(key, "key")) { if (sscanf(val, "%u %u", &a, &b) == 2 && a < 12 && b < 4096) atomic_store(&W.key, (int)(a * 4096 + b)); }
+    if (!strcmp(key, "key") && sscanf(val, "%u %u", &a, &b) == 2 && a < 12 && b < 4096) atomic_store(&W.key, (int)(a * 4096 + b));
 }
-/* "state": the server, is the phone here, theremin, x, y, shake (of 100), pitch (of 10) */
+/* "state": is the door open, is the phone here, theremin, x, y, shake (of 100), pitch (of 10) */
 static int get_param(void *i, const char *key, char *buf, int len)
 {
     (void)i;

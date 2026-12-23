@@ -2,19 +2,18 @@
 
 A [Schwung](https://github.com/charlesvestal/schwung) tool for Ableton Move. Scan the code on Move's screen with your phone, tilt the phone, and the sound follows. There is no app to install.
 
-> **Not yet tried on a real Move.** The page is tried on an iPhone, the module on a computer. Back up sets you care about first.
+> **Not yet tried on a real Move.** The module is tried on a computer, and its connection only with Chrome. Back up sets you care about first.
 
 ## Install
 
 In Schwung Manager (`http://move.local:7700`), upload `magic-move-module.tar.gz`. Then open Magic Move from Schwung's Tools menu.
 
-Needs Schwung 1.11.0 or newer, and the phone on the same network as Move.
+Needs Schwung 1.11.0 or newer, and the phone on the same network as Move, with internet.
 
 ## Start
 
 1. Scan the code on Move with your phone.
-2. The browser warns that it doesn't know the certificate. Choose to visit the page anyway: your Move made the certificate itself. It asks once for each address Move has.
-3. Press **Start** and allow motion.
+2. Press **Start** and allow motion. Chrome may also ask to reach devices on your network: allow that too.
 
 ## Play
 
@@ -35,33 +34,38 @@ Needs Schwung 1.11.0 or newer, and the phone on the same network as Move.
 - **It is not recorded.** Move's sampling and Schwung's skipback hear the sound before Magic Move.
 - **If the phone is locked or loses the network**, the sound goes back to normal after a second.
 - **With Schwung's Move->Schwung audio routing on**, the theremin is quieter than it should be, because the volume knob counts twice.
-- **Anyone on your network** can open the page while Magic Move is open. All they can do is what you can: tilt.
+- **What you do stays on your network.** The page itself comes from GitHub, but it has no server behind it: the phone talks straight to Move.
+- **Anyone on your network** can connect while Magic Move is open. All they can do is what you can: tilt.
+- **Guest networks** often keep devices apart. Then the phone doesn't find Move.
 
 ## Try it without a Move
 
-`./try.py YOUR_COMPUTERS_ADDRESS` serves the same page. The phone then plays a loop by itself to try it on.
+Open [the page](https://phixofor.github.io/schwung-magic-move/) by itself, and the phone plays a loop to try it on.
 
 ## Build it yourself
 
-You need a C compiler, Node, Python, curl and Schwung's sources.
+You need a C compiler, Node, Python, curl, Chrome and Schwung's sources.
 
 ```sh
 pip install ziglang==0.13.0
+npm install --prefix ../playwright playwright-core
 git clone --depth 1 --branch v1.11.0 https://github.com/charlesvestal/schwung ../schwung
-./build.sh ../schwung/src/
+NODE_PATH=../playwright/node_modules CHROME=$(which google-chrome) ./build.sh ../schwung/src/
 ```
 
 `build.sh` fetches Mbed TLS and checks it, builds for Move, tests everything and packs `magic-move-module.tar.gz`.
+
+For a copy of your own, put `docs/` on GitHub Pages and its address in `PAGE` in `magic-move/ui.js`. It must stay so short that the code fits the screen: 53 characters with the address of Move.
 
 To release, set `version` in `magic-move/module.json` and push a tag with the same number, such as `v0.1.0`. GitHub builds, tests, attaches the package and updates `release.json`.
 
 ## How it works
 
-- `magic-move/page.html`: the page. Browsers give motion only to pages that came over HTTPS, which is why there is a certificate.
-- `src/web.h`: a small HTTPS server in a thread of its own. The page posts the motion as plain requests, because Safari refuses WebSockets with such a certificate.
+- `docs/index.html`: the page, on GitHub Pages. Browsers give motion only to pages with a real certificate, and a Move on your network can't have one.
+- `src/rtc.h`: the module's end of the connection, just enough WebRTC for one small message each way, in a thread of its own. The page knows its certificate beforehand and the code holds its address, so no server has to introduce them.
 - `src/fx.h`: the filter, the echo, the stutter and the theremin.
 - `magic-move/ui.js`: the screen with the code.
-- `tests/`: the sound measured, the server asked by good and bad clients, the screen drawn.
+- `tests/`: the sound measured, the page in a real browser against the real module, broken packets, the screen drawn.
 
 ## Credits
 

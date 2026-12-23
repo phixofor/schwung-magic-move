@@ -35,18 +35,43 @@
 <button id="go">Start</button>
 <script>
 const $ = id => document.getElementById(id), how = t => { $('how').textContent = t; };
-const post = body => fetch('/m', { method: 'POST', body });
-/* On a Move the sound comes from there, and it tells the key of the set: the notes as bits, and
- * the root. From try.py there is no such answer, and the phone plays a loop to try it on. */
-let onMove = false, notes = 0b101010110101, root = 9;
-fetch('/state').then(r => r.ok ? r.text() : '').then(s => { if (s) { onMove = true; learn(s); } }).catch(() => {});
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/* ---------- to Move ---------- */
+/* The code on Move's screen ends in its address: 4 bytes after the #, in base64url. With no
+ * address the phone plays a loop to try it on.
+ *
+ * All that WebRTC has to agree on is known beforehand, so nobody has to introduce the two:
+ * this is the answer Move would give (src/rtc.h). The fingerprint is that of its certificate. */
+const PORT = 7443, FINGERPRINT = 'EE:63:6F:16:0A:5B:9F:18:FA:2A:FC:AD:68:33:A7:F1:DF:E0:5F:0B:C2:CF:0A:BE:97:7F:0D:07:FC:52:81:A7';
+let moves = [];
+try { const b = [...atob(location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/'))].map(c => c.charCodeAt(0)); if (b.length % 4 === 0) while (b.length) moves.push(b.splice(0, 4).join('.')); } catch (e) { /* not from a Move */ }
+const onMove = moves.length > 0;
+let line = null, heardAt = 0, trip = 0, notes = 0b101010110101, root = 9;       /* the key: its notes as bits, C first */
+async function call() {
+  const pc = new RTCPeerConnection(), ch = pc.createDataChannel('motion', { negotiated: true, id: 0, ordered: false, maxRetransmits: 0 });
+  line?.pc.close(); line = { pc, ch }; heardAt = performance.now();
+  ch.onmessage = e => { heardAt = performance.now(); learn(String(e.data)); };
+  await pc.setLocalDescription(await pc.createOffer());
+  const mid = /a=mid:(\S+)/.exec(pc.localDescription.sdp)[1];
+  await pc.setRemoteDescription({ type: 'answer', sdp: ['v=0', 'o=- 1 1 IN IP4 0.0.0.0', 's=-', 't=0 0', 'a=ice-lite', 'a=group:BUNDLE ' + mid,
+    `m=application ${PORT} UDP/DTLS/SCTP webrtc-datachannel`, 'c=IN IP4 0.0.0.0', 'a=mid:' + mid, 'a=ice-ufrag:magicmove', 'a=ice-pwd:magicmove-magicmove-magicmove',
+    'a=fingerprint:sha-256 ' + FINGERPRINT, 'a=setup:passive', 'a=sctp-port:5000', 'a=max-message-size:1024',
+    ...moves.map((ip, i) => `a=candidate:${i + 1} 1 udp ${2130706431 - i} ${ip} ${PORT} typ host`), 'a=end-of-candidates', ''].join('\r\n') });
+}
+const connected = () => line?.ch.readyState === 'open' && performance.now() - heardAt < 3000;       /* Move speaks once a second */
+if (onMove) {
+  call().catch(e => { how('Could not reach Move: ' + e.message); });
+  setInterval(async () => {
+    if (performance.now() - heardAt > 6000) return call().catch(() => {});       /* silent: ring again */
+    for (const s of (await line.pc.getStats()).values()) if (s.type === 'candidate-pair' && s.nominated && s.currentRoundTripTime) trip = Math.round(s.currentRoundTripTime * 1000);
+  }, 1000);
+}
 function learn(s) {
   const [n, r] = s.split(' ').map(Number);
   if (!(n > 0) || (n === notes && r === root)) return;
   notes = n; root = r; drawNotes();
 }
-const about = o => post('about ' + JSON.stringify(o)).catch(() => {});
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /* ---------- motion ---------- */
 /* Which way is up, seen from the phone: the same on iPhone and Android, however it is held.
@@ -100,15 +125,9 @@ function choose(on) {
 }
 $('fx').onclick = () => choose(false); $('th').onclick = () => choose(true);
 
-/* ---------- to Move: the newest values, never two requests at once ---------- */
-let sending = false, trips = [], lost = 0;
+/* The newest values, and never a queue of old ones. */
 function send() {
-  if (sending) return;
-  sending = true;
-  const t = performance.now();
-  post([now.x, now.y, now.shake, pitch()].map(v => v.toFixed(3)).join(' ') + (theremin ? ' theremin' : ' effects'))
-    .then(async r => { if (!r.ok) return; lost = 0; trips.push(performance.now() - t); if (trips.length > 60) trips.shift(); if (onMove) learn(await r.text()); })
-    .catch(async () => { lost++; await new Promise(r => setTimeout(r, 300)); }).finally(() => { sending = false; });
+  if (line?.ch.readyState === 'open' && line.ch.bufferedAmount < 100) line.ch.send([now.x, now.y, now.shake, pitch()].map(v => v.toFixed(3)).join(' ') + (theremin ? ' theremin' : ' effects'));
 }
 
 /* ---------- a loop to try it on, until there is a Move ---------- */
@@ -159,19 +178,17 @@ async function ask(E) { return E && E.requestPermission ? E.requestPermission().
 $('go').onclick = async () => {
   if (running) { middle = up; how('This is the middle now.'); return; }
   /* both asked for in the tap itself: Safari allows it only then */
-  const asked = Promise.all([ask(window.DeviceOrientationEvent), ask(window.DeviceMotionEvent)]), audio = onMove ? 'from Move' : startSound().then(() => 'on', e => String(e));
+  const asked = Promise.all([ask(window.DeviceOrientationEvent), ask(window.DeviceMotionEvent)]); if (!onMove) startSound().catch(e => how('No sound: ' + e.message));
   const [turning, moving] = await asked;
   addEventListener('deviceorientation', onOrientation); addEventListener('devicemotion', onMotion);
   running = true; $('go').textContent = 'Set the middle here';
   navigator.wakeLock?.request('screen').catch(() => {});
   how('Tilt left and right.');
   requestAnimationFrame(loop);
-  setTimeout(async () => {
-    const o = { secure: isSecureContext, turning, moving, eventsIn3s: events, sound: await audio, agent: navigator.userAgent };
-    if (!onMove) about(o);
+  setTimeout(() => {
     if (!events) how(turning === 'denied' || moving === 'denied' ? 'Motion was not allowed. Close the tab, open the page again and choose Allow.' : 'This browser gives no motion: ' + turning + ', ' + moving + '.');
   }, 3000);
-  setInterval(() => { const t = [...trips].sort((a, b) => a - b); if (events && t.length) how(lost > 2 ? 'Move does not answer. Is Magic Move still open there?' : `Connected, ${Math.round(t[t.length >> 1])} ms there and back.` + (onMove ? '' : ' No sound? Turn silent mode off.')); }, 2000);
+  setInterval(() => { if (events) how(!onMove ? 'Scan the code on your Move to play it from here. No sound? Turn silent mode off.' : connected() ? 'Connected to Move' + (trip ? `, ${trip} ms there and back.` : '.') : 'Looking for Move. Is Magic Move open there, on the same WiFi?'); }, 1000);
 };
 function loop(t) {
   read(t); send(); sound?.();

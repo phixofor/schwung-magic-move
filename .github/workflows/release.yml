@@ -30,7 +30,8 @@ jobs:
         run: |
           pip install ziglang==0.13.0
           git clone --depth 1 --branch v1.11.0 https://github.com/charlesvestal/schwung "$RUNNER_TEMP/schwung"
-          ./build.sh "$RUNNER_TEMP/schwung/src/"
+          npm install --prefix "$RUNNER_TEMP/playwright" playwright-core
+          NODE_PATH="$RUNNER_TEMP/playwright/node_modules" CHROME="$(which google-chrome)" ./build.sh "$RUNNER_TEMP/schwung/src/"
 
       - name: Publish the release
         if: github.ref_type == 'tag'

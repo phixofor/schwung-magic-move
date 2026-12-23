@@ -2,6 +2,7 @@
  * values are put where the web thread would put them. */
 #include "../src/magic_move.c"
 #include <assert.h>
+#include <stdlib.h>
 
 static double beat; static int playing = 1; static float bpm = 120, db = 0; static int fails;
 static double get_beat(void) { return playing ? (double)(long)(beat * 24) / 24 : -1; }
