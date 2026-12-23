@@ -36,11 +36,8 @@ Needs Schwung 1.11.0 or newer, and the phone on the same network as Move, with i
 - **With Schwung's Move->Schwung audio routing on**, the theremin is quieter than it should be, because the volume knob counts twice.
 - **What you do stays on your network.** The page itself comes from GitHub, but it has no server behind it: the phone talks straight to Move.
 - **Anyone on your network** can connect while Magic Move is open. All they can do is what you can: tilt.
+- **Two phones at once:** the one that started last plays. When it stops, the other one takes over.
 - **Guest networks** often keep devices apart. Then the phone doesn't find Move.
-
-## Try it without a Move
-
-Open [the page](https://phixofor.github.io/schwung-magic-move/) by itself, and the phone plays a loop to try it on.
 
 ## Build it yourself
 
@@ -48,16 +45,18 @@ You need a C compiler, Node, Python, curl, Chrome and Schwung's sources.
 
 ```sh
 pip install ziglang==0.13.0
-npm install --prefix ../playwright playwright-core
+npm install --prefix ../playwright playwright-core@1.62.1
 git clone --depth 1 --branch v1.11.0 https://github.com/charlesvestal/schwung ../schwung
 NODE_PATH=../playwright/node_modules CHROME=$(which google-chrome) ./build.sh ../schwung/src/
 ```
 
 `build.sh` fetches Mbed TLS and checks it, builds for Move, tests everything and packs `magic-move-module.tar.gz`.
 
-For a copy of your own, put `docs/` on GitHub Pages and its address in `PAGE` in `magic-move/ui.js`. It must stay so short that the code fits the screen: 53 characters with the address of Move.
+For a copy of your own, put `docs/` on GitHub Pages (source: GitHub Actions) and its address in `PAGE` in `magic-move/ui.js`. It must stay so short that the code fits the screen: 53 characters with the address of Move.
 
-To release, set `version` in `magic-move/module.json` and push a tag with the same number, such as `v0.1.0`. GitHub builds, tests, attaches the package and updates `release.json`.
+To release, set `version` in `magic-move/module.json` and push a tag with the same number, such as `v0.1.0`. GitHub builds, tests, attaches the package, updates `release.json` and puts the page on the web. To update only the page, run the same workflow by hand.
+
+All installed Magic Moves use the same page. If you change its port, certificate or kind of message, put the new page at another address, or the old ones stop working.
 
 ## How it works
 
@@ -65,10 +64,10 @@ To release, set `version` in `magic-move/module.json` and push a tag with the sa
 - `src/rtc.h`: the module's end of the connection, just enough WebRTC for one small message each way, in a thread of its own. The page knows its certificate beforehand and the code holds its address, so no server has to introduce them.
 - `src/fx.h`: the filter, the echo, the stutter and the theremin.
 - `magic-move/ui.js`: the screen with the code.
-- `tests/`: the sound measured, the page in a real browser against the real module, broken packets, the screen drawn.
+- `tests/`: the sound measured, the page in a real browser, by itself and against the real module, broken packets, the screen drawn.
 
 ## Credits
 
-[Mbed TLS](https://github.com/Mbed-TLS/mbedtls) does the encryption, Apache-2.0 (see `magic-move/LICENSE-mbedtls`). How a tool can share Move is from [SHMOVE](https://github.com/ClownBaby420/schwung-shmove) by clownbaby, MIT (see `src/LICENSE-shmove`). The headers in `src/host/` and the drawing of the code are from Schwung, © Charles Vestal, MIT (see `src/host/LICENSE-schwung`).
+[Mbed TLS](https://github.com/Mbed-TLS/mbedtls) does the encryption, Apache-2.0 (see `magic-move/LICENSE-mbedtls`). How a tool can share Move is from [SHMOVE](https://github.com/ClownBaby420/schwung-shmove) by clownbaby, MIT (see `magic-move/LICENSE-shmove`). The headers in `src/host/` and the drawing of the code are from Schwung, © Charles Vestal, MIT (see `magic-move/LICENSE-schwung`).
 
 MIT license.

@@ -1,0 +1,19 @@
+/* node tests/page.mjs: the page by itself, and what phones do to it. */
+import assert from 'assert'; import { phone, hold, t, errors, done } from './phone.mjs';
+const sleep = ms => new Promise(r => setTimeout(r, ms)), says = p => p.textContent('#how'), hand = p => p.evaluate(() => [now.x, now.y].map(v => Math.round(v * 10) / 10 + 0).join());
+/* how a phone reports itself when gravity pulls x to its right side and y to its bottom */
+const lie = (x, y, z) => [Math.asin(y) * 180 / Math.PI, Math.atan2(x, z) * 180 / Math.PI], s = Math.sin(.7), k = Math.cos(.7);
+
+await Promise.all([
+    t('no Move in the address: says so, before and after Start', async () => { const p = await phone(''); assert.match(await says(p), /^Open Magic Move/); await p.click('#go'); await hold(p, 40, 0, 1300); assert.match(await says(p), /^Open Magic Move/); assert.equal(await p.evaluate(() => line), null); }),
+    t('no WebRTC in the browser: says so, and goes on saying it', async () => { const p = await phone(undefined, () => { delete window.RTCPeerConnection; }); assert.match(await says(p), /WebRTC is off/); await p.click('#go'); await hold(p, 40, 0, 1300); assert.match(await says(p), /WebRTC is off/); }),
+    ...[[0, [0, s, k], [s, s * k, k * k], [0, 0, 1]], [90, [-s, 0, k], [-s * k, s, k * k], [0, 0, 1]], [270, [s, 0, k], [s * k, -s, k * k], [0, 0, 1]]].map(([angle, level, right, away]) =>
+        t(`held at ${angle} degrees: right is right, and away is away`, async () => { const p = await phone('', new Function(`Object.defineProperty(ScreenOrientation.prototype, 'angle', { get: () => window.angle ?? ${angle} })`)); await p.click('#go'); await hold(p, ...lie(...level), 300); await p.click('#go'); await hold(p, ...lie(...right), 400); assert.match(await hand(p), /^1,0(\.[012])?$/); await hold(p, ...lie(...away), 400); assert.equal(await hand(p), '0,1');
+            await p.evaluate(() => { window.angle = 180; }); await hold(p, ...lie(...away), 300); assert.equal(await hand(p), '0,1', 'the screen turned, the hand did not'); })),
+    t('the screen is kept on, also after a visit to another app', async () => { const p = await phone('', () => { window.asked = 0; Object.defineProperty(navigator, 'wakeLock', { value: { request: async () => { window.asked++; } } }); }); const come = () => p.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); return asked; }); assert.equal(await come(), 0); await p.click('#go'); await sleep(100); assert.equal(await p.evaluate(() => asked), 1); assert.equal(await come(), 2); await p.evaluate(() => Object.defineProperty(document, 'hidden', { value: true })); assert.equal(await come(), 2); }),
+    t('two quick taps on Start: started once', async () => { const p = await phone('', () => { DeviceOrientationEvent.requestPermission = DeviceMotionEvent.requestPermission = () => new Promise(r => { window.asked = (window.asked ?? 0) + 1; setTimeout(() => r('granted'), 400); }); }); await p.evaluate(() => { $('go').click(); $('go').click(); }); await sleep(600); assert.equal(await p.evaluate(() => asked), 2, 'once for each sensor'); assert.equal(await p.isEnabled('#go'), true); }),
+    t('a new middle: says so for three seconds', async () => { const p = await phone(''); await p.click('#go'); await hold(p, 40, 0, 300); await p.click('#go'); await hold(p, 40, 0, 2200); assert.match(await says(p), /^This is the middle/); await hold(p, 40, 0, 2200); assert.match(await says(p), /^Open Magic Move/); }),
+    t('not allowed: says so', async () => { const p = await phone('', () => { DeviceOrientationEvent.requestPermission = DeviceMotionEvent.requestPermission = async () => 'denied'; }); await p.click('#go'); await sleep(3300); assert.match(await says(p), /^Motion was not allowed/); }),
+]);
+await t('no errors on the page', () => assert.deepEqual(errors, []));
+await done();

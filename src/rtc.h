@@ -18,7 +18,6 @@
  */
 #ifndef RTC_H
 #define RTC_H
-#include <errno.h>
 #include <math.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -33,7 +32,6 @@
 #include "mbedtls/ctr_drbg.h"
 #include "mbedtls/entropy.h"
 #include "mbedtls/md.h"
-#include "mbedtls/net_sockets.h"             /* only for its error codes */
 #include "mbedtls/pk.h"
 #include "mbedtls/ssl.h"
 #include "mbedtls/x509_crt.h"
@@ -65,6 +63,7 @@ typedef struct {
     uint32_t theirs, ours, last, next;       /* tags; the newest number we got; the next we give */
     int key;                                 /* what we told it last, and when */
     long told;
+    long played;                             /* when its hand last came */
 } phone_t;
 
 static struct {
@@ -75,7 +74,7 @@ static struct {
 
     pthread_t thread;
     int started, fd;
-    phone_t p[PHONES];
+    phone_t p[PHONES], *player;              /* player: the one that is listened to */
     uint32_t crc[2][256];
     mbedtls_entropy_context entropy;
     mbedtls_ctr_drbg_context rng;
@@ -120,7 +119,7 @@ static int net_recv(void *ctx, unsigned char *b, size_t n)
 static void set_timer(void *ctx, uint32_t soon, uint32_t late) { phone_t *p = ctx; p->timer = now_ms(); p->soon = soon; p->late = late; }
 static int get_timer(void *ctx) { phone_t *p = ctx; long t = now_ms() - p->timer; return !p->late ? -1 : t >= p->late ? 2 : t >= p->soon ? 1 : 0; }
 
-static void forget(phone_t *p) { if (p->used) mbedtls_ssl_free(&p->ssl); memset(p, 0, sizeof *p); }
+static void forget(phone_t *p) { if (p->used) mbedtls_ssl_free(&p->ssl); if (W.player == p) W.player = NULL; memset(p, 0, sizeof *p); }
 
 static phone_t *phone_of(const char *ufrag)
 {
@@ -212,6 +211,15 @@ static void motion(const char *s)
     atomic_fetch_add(&W.posts, 1);
 }
 
+/* Two hands at once would only fight: the phone that began last plays, until it is quiet for a second. */
+static void play(phone_t *p, const char *s)
+{
+    long t = now_ms();
+    if (!W.player || t - p->played > 1000 || t - W.player->played > 1000) W.player = p;
+    p->played = t;
+    if (p == W.player) motion(s);
+}
+
 /* "notes root", for the lines of the theremin; and a sign of life, once a second */
 static void tell_key(phone_t *p)
 {
@@ -263,7 +271,7 @@ static void sctp(phone_t *p, const uint8_t *m, size_t n)
             if ((int32_t)(number - p->last) > 0) {
                 char s[100];
                 p->last = number;                                  /* what came before it and is missing, is old news */
-                if ((k[1] & 3) == 3 && len - 16 < sizeof s && !get16(k + 8)) { memcpy(s, k + 16, len - 16); s[len - 16] = 0; motion(s); }
+                if ((k[1] & 3) == 3 && len - 16 < sizeof s && !get16(k + 8)) { memcpy(s, k + 16, len - 16); s[len - 16] = 0; play(p, s); }
             }
         } else if (k[0] == 192 && len >= 8) { news = 1; if ((int32_t)(get32(k + 4) - p->last) > 0) p->last = get32(k + 4); }   /* FORWARD TSN */
         else if (k[0] == 4 && len <= 200) { memcpy(r, k, len); r[0] = 5; r[1] = 0; memset(r + len, 0, 3); sctp_send(p, p->theirs, r, (len + 3) & ~(size_t)3); }     /* HEARTBEAT */

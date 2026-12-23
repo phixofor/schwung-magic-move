@@ -1,7 +1,6 @@
 /*
- * fx.h -- what the motion does to the sound. The same as the page plays on the phone when
- * there is no Move: side to side is a filter, leaning away an echo, shaking a stutter. Or a
- * theremin: side to side is the pitch, leaning away the loudness.
+ * fx.h -- what the motion does to the sound: side to side is a filter, leaning away an echo,
+ * shaking a stutter. Or a theremin: side to side is the pitch, leaning away the loudness.
  *
  * With the phone at rest not a single bit of the sound is changed.
  */

@@ -38,15 +38,16 @@ const $ = id => document.getElementById(id), how = t => { $('how').textContent =
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
 /* ---------- to Move ---------- */
-/* The code on Move's screen ends in its address: 4 bytes after the #, in base64url. With no
- * address the phone plays a loop to try it on.
+/* The code on Move's screen ends in its address: 4 bytes after the #, in base64url. Pages
+ * are shared by every Magic Move there is: another port, certificate or kind of message needs a
+ * page at another address, or the old ones stop working.
  *
  * All that WebRTC has to agree on is known beforehand, so nobody has to introduce the two:
  * this is the answer Move would give (src/rtc.h). The fingerprint is that of its certificate. */
 const PORT = 7443, FINGERPRINT = 'EE:63:6F:16:0A:5B:9F:18:FA:2A:FC:AD:68:33:A7:F1:DF:E0:5F:0B:C2:CF:0A:BE:97:7F:0D:07:FC:52:81:A7';
 let moves = [];
 try { const b = [...atob(location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/'))].map(c => c.charCodeAt(0)); if (b.length % 4 === 0) while (b.length) moves.push(b.splice(0, 4).join('.')); } catch (e) { /* not from a Move */ }
-const onMove = moves.length > 0;
+const onMove = moves.length > 0, canCall = 'RTCPeerConnection' in window;
 let line = null, heardAt = 0, trip = 0, notes = 0b101010110101, root = 9;       /* the key: its notes as bits, C first */
 async function call() {
   const pc = new RTCPeerConnection(), ch = pc.createDataChannel('motion', { negotiated: true, id: 0, ordered: false, maxRetransmits: 0 });
@@ -60,7 +61,7 @@ async function call() {
     ...moves.map((ip, i) => `a=candidate:${i + 1} 1 udp ${2130706431 - i} ${ip} ${PORT} typ host`), 'a=end-of-candidates', ''].join('\r\n') });
 }
 const connected = () => line?.ch.readyState === 'open' && performance.now() - heardAt < 3000;       /* Move speaks once a second */
-if (onMove) {
+if (onMove && canCall) {
   call().catch(e => { how('Could not reach Move: ' + e.message); });
   setInterval(async () => {
     if (performance.now() - heardAt > 6000) return call().catch(() => {});       /* silent: ring again */
@@ -75,8 +76,9 @@ function learn(s) {
 
 /* ---------- motion ---------- */
 /* Which way is up, seen from the phone: the same on iPhone and Android, however it is held.
- * The way it was held at Start, or at the last tap, is the middle. */
-let up = null, middle = null, shake = 0, events = 0, lastAt = 0;
+ * The way it was held at Start, or at the last tap, is the middle. Upright or sideways is also
+ * decided then, and not when the screen turns: it may do that in the middle of a big tilt. */
+let up = null, middle = null, held = 0, shake = 0, events = 0, lastAt = 0;
 const now = { x: 0, y: 0, shake: 0, turn: 0 };       /* -1 to 1, 0 to 1, 0 to 1; turn: as x, without a still place in the middle */
 function onOrientation(e) {
   if (e.beta === null || e.gamma === null) return;
@@ -93,17 +95,19 @@ function read(t) {
   const dt = Math.min(.1, (t - lastAt) / 1000); lastAt = t;
   if (up) {
     /* about 40 degrees is all the way; a little around the middle is nothing */
+    const across = v => v[0] * Math.cos(held) + v[1] * Math.sin(held), along = v => v[1] * Math.cos(held) - v[0] * Math.sin(held);
+    const side = across(up) - across(middle), away = along(middle) - along(up);
     const part = v => Math.sign(v) * clamp((Math.abs(v) - .06) / .48, 0, 1), k = 1 - Math.exp(-dt / .035);
-    now.x += (part(up[0] - middle[0]) - now.x) * k;
-    now.turn += (clamp((up[0] - middle[0]) / .6, -1, 1) - now.turn) * k;
-    now.y += (clamp(part(middle[1] - up[1]), 0, 1) - now.y) * k;
+    now.x += (part(side) - now.x) * k;
+    now.turn += (clamp(side / .6, -1, 1) - now.turn) * k;
+    now.y += (clamp(part(away), 0, 1) - now.y) * k;
   }
   shake *= Math.exp(-dt / .25);
   now.shake = shake > .08 ? shake : 0;
 }
 
 /* ---------- the theremin ---------- */
-/* Two octaves from side to side, silent until you lean. The notes of the loop's key pull a
+/* Two octaves from side to side, silent until you lean. The notes of the set's key pull a
  * little: you can slide anywhere, but it likes to rest where it sounds right. */
 let theremin = false;
 const LOW = 57, HIGH = 81, NAMES = ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
@@ -130,68 +134,32 @@ function send() {
   if (line?.ch.readyState === 'open' && line.ch.bufferedAmount < 100) line.ch.send([now.x, now.y, now.shake, pitch()].map(v => v.toFixed(3)).join(' ') + (theremin ? ' theremin' : ' effects'));
 }
 
-/* ---------- a loop to try it on, until there is a Move ---------- */
-let sound = null;
-async function makeLoop(rate) {
-  const beat = 60 / 112, c = new OfflineAudioContext(2, Math.round(rate * beat * 16), rate);
-  const env = (t, peak, len) => { const g = c.createGain(); g.gain.setValueAtTime(peak, t); g.gain.exponentialRampToValueAtTime(.001, t + len); g.connect(c.destination); return g; };
-  const noise = c.createBuffer(1, rate, rate), d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  const hiss = (t, peak, len, from) => { const s = c.createBufferSource(), f = c.createBiquadFilter(); s.buffer = noise; f.type = 'highpass'; f.frequency.value = from; s.connect(f).connect(env(t, peak, len)); s.start(t); s.stop(t + len); };
-  const tone = (t, type, hz, peak, len, cut) => { const o = c.createOscillator(), f = c.createBiquadFilter(); o.type = type; o.frequency.value = hz; f.frequency.value = cut; o.connect(f).connect(env(t, peak, len)); o.start(t); o.stop(t + len); return o; };
-  const hz = n => 440 * 2 ** ((n - 69) / 12), CHORDS = [[45, 60, 64, 67], [41, 57, 60, 64], [48, 60, 64, 67], [43, 59, 62, 67]];
-  for (let b = 0; b < 16; b++) {
-    const t = b * beat, chord = CHORDS[b >> 2];
-    tone(t, 'sine', 120, .9, .28, 900).frequency.exponentialRampToValueAtTime(42, t + .09);
-    if (b % 2) hiss(t, .4, .16, 1500);
-    hiss(t + beat / 2, .22, .06, 7000); hiss(t + beat / 4, .08, .03, 8000); hiss(t + beat * 3 / 4, .1, .03, 8000);
-    for (const o of [0, .5, .75]) tone(t + o * beat, 'sawtooth', hz(chord[0] - 12), .3, .2, 500);
-    if (b % 4 === 0 || b % 4 === 1) for (const n of chord.slice(1)) for (const off of [.997, 1.003]) tone(t + (b % 4 ? beat / 2 : 0), 'sawtooth', hz(n) * off, .055, 1.1, 2600);
-    tone(t + beat / 2, 'triangle', hz(chord[1 + b % 3] + 12), .16, .35, 5000);
-  }
-  return { buffer: await c.startRendering(), beat };
-}
-async function startSound() {
-  const c = new (window.AudioContext || webkitAudioContext)(); await c.resume();
-  const { buffer, beat } = await makeLoop(c.sampleRate), src = c.createBufferSource(), low = c.createBiquadFilter(), high = c.createBiquadFilter(), chop = c.createGain(), out = c.createDynamicsCompressor();
-  src.buffer = buffer; src.loop = true; low.type = 'lowpass'; high.type = 'highpass'; low.Q.value = high.Q.value = 4;
-  const into = c.createGain(), delay = c.createDelay(2), back = c.createGain(), dull = c.createBiquadFilter(); delay.delayTime.value = beat * .75; dull.frequency.value = 2600; into.gain.value = 0;
-  src.connect(low).connect(high).connect(chop).connect(out).connect(c.destination);
-  chop.connect(into).connect(delay).connect(dull).connect(back).connect(delay); dull.connect(out);
-  const voice = c.createOscillator(), vibrato = c.createOscillator(), depth = c.createGain(), warm = c.createBiquadFilter(), loud = c.createGain(), room = c.createGain();
-  voice.setPeriodicWave(c.createPeriodicWave(new Float32Array(7), new Float32Array([0, 1, .45, .22, .1, .05, .03]))); vibrato.frequency.value = 5.6; depth.gain.value = 9; warm.frequency.value = 3200; loud.gain.value = 0; room.gain.value = .3;
-  vibrato.connect(depth).connect(voice.detune); voice.connect(warm).connect(loud).connect(out); loud.connect(room).connect(delay); voice.start(); vibrato.start();
-  const t0 = c.currentTime + .05; src.start(t0);
-  sound = () => {
-    const t = c.currentTime, to = (p, v, k = .015) => p.setTargetAtTime(v, t, k);
-    to(loud.gain, theremin ? .55 * now.y ** 1.4 : 0, .02); to(voice.frequency, 440 * 2 ** ((pitch() - 69) / 12), .012);
-    if (theremin) { to(low.frequency, 18000); to(high.frequency, 20); to(into.gain, 0); to(back.gain, .35); to(chop.gain, .45); return; }
-    to(low.frequency, now.x < 0 ? 18000 * (150 / 18000) ** -now.x : 18000); to(high.frequency, now.x > 0 ? 20 * (3500 / 20) ** now.x : 20);
-    to(into.gain, now.y * .9, .03); to(back.gain, .35 + .45 * now.y, .03);
-    const at = ((t - t0) / beat * 4) % 1;            /* sixteenths */
-    to(chop.gain, now.shake && at > .5 ? 1 - Math.min(1, now.shake * 2) : 1, .004);
-  };
-}
-
 /* ---------- start ---------- */
-let running = false;
+let running = false, keepUntil = 0;
+const setMiddle = () => { middle = up; held = (screen.orientation?.angle ?? 0) * Math.PI / 180; };
+const stayAwake = () => navigator.wakeLock?.request('screen').catch(() => {});
+document.addEventListener('visibilitychange', () => { if (running && !document.hidden) stayAwake(); });       /* it is let go when the page is hidden */
+const status = () => !onMove ? 'Open Magic Move on your Move, and scan the code there.' : !canCall ? "This browser can't reach Move: WebRTC is off or missing. Try another one." :
+  connected() ? 'Connected to Move' + (trip ? `, ${trip} ms there and back.` : '.') : 'Looking for Move. Is Magic Move open there, on the same WiFi?';
 async function ask(E) { return E && E.requestPermission ? E.requestPermission().catch(e => String(e)) : E ? 'not asked' : 'missing'; }
 $('go').onclick = async () => {
-  if (running) { middle = up; how('This is the middle now.'); return; }
+  if (running) { setMiddle(); keepUntil = performance.now() + 3000; how('This is the middle now.'); return; }
+  $('go').disabled = true;                         /* until the answer: a second tap would start it all twice */
   /* both asked for in the tap itself: Safari allows it only then */
-  const asked = Promise.all([ask(window.DeviceOrientationEvent), ask(window.DeviceMotionEvent)]); if (!onMove) startSound().catch(e => how('No sound: ' + e.message));
+  const asked = Promise.all([ask(window.DeviceOrientationEvent), ask(window.DeviceMotionEvent)]);
   const [turning, moving] = await asked;
   addEventListener('deviceorientation', onOrientation); addEventListener('devicemotion', onMotion);
-  running = true; $('go').textContent = 'Set the middle here';
-  navigator.wakeLock?.request('screen').catch(() => {});
+  setMiddle(); stayAwake();
+  running = true; $('go').textContent = 'Set the middle here'; $('go').disabled = false;
   how('Tilt left and right.');
   requestAnimationFrame(loop);
   setTimeout(() => {
     if (!events) how(turning === 'denied' || moving === 'denied' ? 'Motion was not allowed. Close the tab, open the page again and choose Allow.' : 'This browser gives no motion: ' + turning + ', ' + moving + '.');
   }, 3000);
-  setInterval(() => { if (events) how(!onMove ? 'Scan the code on your Move to play it from here. No sound? Turn silent mode off.' : connected() ? 'Connected to Move' + (trip ? `, ${trip} ms there and back.` : '.') : 'Looking for Move. Is Magic Move open there, on the same WiFi?'); }, 1000);
+  setInterval(() => { if (events && performance.now() > keepUntil) how(status()); }, 1000);
 };
 function loop(t) {
-  read(t); send(); sound?.();
+  read(t); send();
   const f = $('field'), w = f.clientWidth / 2 - 60, h = f.clientHeight / 2 - 60;
   if (theremin) for (const i of $('notes').children) i.style.left = f.clientWidth / 2 + i.dataset.at * w + 'px';
   const at = theremin ? (pitch() - LOW) / (HIGH - LOW) * 2 - 1 : now.x;
@@ -199,5 +167,6 @@ function loop(t) {
   $('dot').style.transform = `translate(${at * w}px, ${(theremin ? h : 0) - now.y * h * (theremin ? 2 : 1)}px) scale(${1 + (theremin ? 0 : now.shake * .8)})`;
   requestAnimationFrame(loop);
 }
+if (!onMove || !canCall) how(status());
 </script>
 </html>

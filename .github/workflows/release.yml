@@ -1,18 +1,19 @@
 # Builds and tests every push.
-# A tag such as v0.1.0 is also released.
+# A tag such as v0.1.0 is also released, and the page in docs/ put on the web. Only then: every
+# Magic Move there is uses that page. To put it there without a release, run this by hand.
 name: Build and release
 
 on:
   push:
     branches: [main]
     tags: ['v*']
-
-permissions:
-  contents: write
+  workflow_dispatch:
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -30,7 +31,7 @@ jobs:
         run: |
           pip install ziglang==0.13.0
           git clone --depth 1 --branch v1.11.0 https://github.com/charlesvestal/schwung "$RUNNER_TEMP/schwung"
-          npm install --prefix "$RUNNER_TEMP/playwright" playwright-core
+          npm install --prefix "$RUNNER_TEMP/playwright" playwright-core@1.62.1
           NODE_PATH="$RUNNER_TEMP/playwright/node_modules" CHROME="$(which google-chrome)" ./build.sh "$RUNNER_TEMP/schwung/src/"
 
       - name: Publish the release
@@ -56,3 +57,22 @@ jobs:
           git add release.json
           git commit -m "Update release.json for $GITHUB_REF_NAME"
           git push origin main
+
+  page:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.put.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs
+      - id: put
+        uses: actions/deploy-pages@v5

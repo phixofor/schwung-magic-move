@@ -1,17 +1,10 @@
-/* node tests/rtc.mjs build/host: the real page in a real browser, and the real module.
- * Needs playwright-core or playwright, found by NODE_PATH, and Chrome or its Chromium. */
-import { spawn } from 'child_process'; import http from 'http'; import dgram from 'dgram'; import crypto from 'crypto'; import fs from 'fs'; import assert from 'assert'; import { createRequire } from 'module';
-const need = createRequire(import.meta.url), { chromium } = (() => { try { return need('playwright-core'); } catch (e) { return need('playwright'); } })();
-const PORT = 7543, HASH = '#' + Buffer.from([127, 0, 0, 1]).toString('base64url'), sleep = ms => new Promise(r => setTimeout(r, ms));       /* PORT: as build.sh gives the host */
-const web = http.createServer((q, r) => { r.setHeader('Content-Type', 'text/html'); r.end(fs.readFileSync('docs/index.html', 'utf8').replace('PORT = 7443', 'PORT = ' + PORT)); }).listen(0, '127.0.0.1'); await new Promise(r => web.on('listening', r));
+/* node tests/rtc.mjs build/host: the real page in a real browser, and the real module. */
+import { spawn } from 'child_process'; import dgram from 'dgram'; import crypto from 'crypto'; import assert from 'assert'; import { PORT, phone, hold, on, t, errors, done } from './phone.mjs';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 const P = spawn(process.argv[2]); let lines = [], waiting = [], err = '', over = null;
 P.stdout.on('data', d => { for (const l of String(d).split('\n').filter(Boolean)) (waiting.shift() ?? (x => lines.push(x)))(l); }); P.stderr.on('data', d => { err += d; }); P.on('exit', (c, s) => { over = c ?? s; });
 const line = () => lines.length ? Promise.resolve(lines.shift()) : new Promise((r, no) => { waiting.push(r); setTimeout(() => no(Error('no answer from the module ' + err)), 3000).unref(); });
 const ask = k => { P.stdin.write(k + '\n'); return line(); }, state = async () => (await ask('state')).split(' ').map(Number), until = async (f, ms = 5000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(30)) if (await f()) return; throw Error('not within ' + ms + ' ms: ' + f); };
-const b = await chromium.launch(process.env.CHROME ? { executablePath: process.env.CHROME } : {}), errors = [];
-const phone = async (hash = HASH) => { const c = await b.newContext({ viewport: { width: 393, height: 740 }, isMobile: true, hasTouch: true }), p = await c.newPage(); p.on('pageerror', e => errors.push(String(e))); await p.goto(`http://localhost:${web.address().port}/${hash}`); return p; };
-const hold = (p, beta, gamma, ms) => p.evaluate(([beta, gamma, ms]) => new Promise(r => { const t = Date.now(), i = setInterval(() => { dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta, gamma })); if (Date.now() - t > ms) { clearInterval(i); r(); } }, 16); }), [beta, gamma, ms]), on = p => p.evaluate(() => connected());
-let n = 0, bad = 0; const t = async (name, f) => { try { await f(); n++; console.log('ok  ', name); } catch (e) { bad++; console.log('FAIL', name, '|', e.message.split('\n').slice(0, 3).join(' ')); } };
 
 assert.equal(await line(), 'up'); P.stdin.write('key 2 1717\n'); let p;
 await t('the page finds the module, with nobody in between', async () => { await until(async () => (await state())[0] === 1); p = await phone(); await until(() => on(p)); });
@@ -25,7 +18,8 @@ await t('strangers: noise, wrong passwords and 50 at once do not disturb', async
     await send(stun('magicmove:me', 'magicmove-magicmove-magicmove')); await sleep(100); assert.equal(answers, 1); s.close(); assert(await on(p)); await hold(p, 40, 0, 300); assert.equal((await state())[1], 1); });
 await t('opened again, and on six phones: the last ones work', async () => { await p.reload(); await until(() => on(p)); for (let i = 0; i < 5; i++) p = await phone(); await until(() => on(p)); });
 await t('Magic Move closed and opened on Move: the phone finds it by itself', async () => { assert.equal(await ask('again'), 'up'); await sleep(200); await until(() => on(p), 9000); });
-await t('no Move in the address: the loop, no connection', async () => { const q = await phone(''); await q.click('#go'); await hold(q, 40, 0, 1500); assert.match(await q.textContent('#how'), /^Scan the code/); assert.equal(await q.evaluate(() => line), null); });
+await t('two phones: the one that began last plays, and the other when it is gone', async () => { for (const c of p.context().browser().contexts()) await c.close(); const a = await phone(), c = await phone(), x = async () => { const s = []; for (let i = 0; i < 20; i++) s.push((await state())[3]); return [...new Set(s)].join(); };
+    await until(() => on(a)); await until(() => on(c)); await a.click('#go'); await hold(a, 40, 0, 200); await hold(a, 40, -45, 500); assert.equal(await x(), '-100'); await c.click('#go'); await hold(c, 40, 0, 400); assert.equal(await x(), '0'); await c.context().close(); await sleep(1300); assert.equal(await x(), '-100'); await a.context().close(); p = await phone(); await until(() => on(p)); });
 await t('closing takes no time, leaves nothing, and the phone says so', async () => { const t0 = performance.now(); P.stdin.end(); await until(() => over !== null, 3000); assert.equal(over, 0, 'exit ' + over); assert(performance.now() - t0 < 700, performance.now() - t0 + ' ms'); assert.equal(err, ''); await until(async () => !(await on(p)), 5000); });
 await t('no errors on the page', () => assert.deepEqual(errors, []));
-await b.close(); web.close(); P.kill(); console.log(n, 'passed', bad, 'failed'); process.exit(bad ? 1 : 0);
+P.kill(); await done();

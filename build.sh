@@ -22,8 +22,10 @@ wait
 timeout 60 build/fx > build/test-fx.txt 2>&1 || touch build/failed &
 timeout 60 build/fuzz > build/test-fuzz.txt 2>&1 || touch build/failed &
 timeout 90 node tests/rtc.mjs build/host > build/test-rtc.txt 2>&1 || touch build/failed &
+timeout 60 node tests/page.mjs > build/test-page.txt 2>&1 || touch build/failed &
 timeout 60 node tests/ui.mjs "$1" > build/test-ui.txt 2>&1 || touch build/failed &
 wait
 cat build/test-*.txt
 [ ! -e build/failed ]
+cp LICENSE magic-move/
 tar --owner=0 --group=0 -czf magic-move-module.tar.gz magic-move
