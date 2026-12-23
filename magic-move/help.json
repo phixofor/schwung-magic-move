@@ -1,0 +1,63 @@
+{
+ "title": "Magic Move",
+ "children": [
+  {
+   "title": "Start",
+   "lines": [
+    "Scan the code with",
+    "your phone, on the",
+    "same WiFi as Move.",
+    "",
+    "The browser warns the",
+    "first time. Go on to",
+    "the page, press Start",
+    "and allow motion."
+   ]
+  },
+  {
+   "title": "Effects",
+   "lines": [
+    "Tilt left: muffled",
+    "Tilt right: thin",
+    "Lean away: echo",
+    "Shake: stutter",
+    "Level: untouched"
+   ]
+  },
+  {
+   "title": "Theremin",
+   "lines": [
+    "Choose it on the",
+    "phone.",
+    "",
+    "Tilt: low to high",
+    "Lean away: louder",
+    "Level: silent",
+    "",
+    "It leans to the key",
+    "of your set."
+   ]
+  },
+  {
+   "title": "On Move",
+   "lines": [
+    "Shift: Move's screen",
+    "Back: leave",
+    "All else: Move's own"
+   ]
+  },
+  {
+   "title": "Good to know",
+   "lines": [
+    "It works on all that",
+    "Move plays, but is",
+    "not recorded.",
+    "",
+    "If the phone goes",
+    "away, the sound is",
+    "back to normal after",
+    "a second."
+   ]
+  }
+ ]
+}
