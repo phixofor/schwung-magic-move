@@ -2,11 +2,11 @@
 
 A [Schwung](https://github.com/charlesvestal/schwung) tool for Ableton Move. Scan the code on Move's screen with your phone, tilt the phone, and the sound follows. There is no app to install.
 
-> **Not yet tried on a real Move.** The module is tried on a computer, and its connection only with Chrome. Back up sets you care about first.
+> **Not yet tried on a real Move.** The module is tried on a computer, with Safari on an iPhone and with Chrome. Back up sets you care about first.
 
 ## Install
 
-In Schwung Manager (`http://move.local:7700`), upload `magic-move-module.tar.gz`. Then open Magic Move from Schwung's Tools menu.
+In Schwung Manager (`http://move.local:7700`), choose **Install Custom Module → From GitHub URL** and paste this repository's address. Then open Magic Move from Schwung's Tools menu.
 
 Needs Schwung 1.11.0 or newer, and the phone on the same network as Move, with internet.
 
