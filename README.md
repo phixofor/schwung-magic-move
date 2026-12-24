@@ -36,6 +36,7 @@ Needs Schwung 1.11.0 or newer, and the phone on the same network as Move, with i
 - **With Schwung's Move->Schwung audio routing on**, the theremin is quieter than it should be, because the volume knob counts twice.
 - **What you do stays on your network.** The page itself comes from GitHub, but it has no server behind it: the phone talks straight to Move.
 - **Anyone on your network** can connect while Magic Move is open. All they can do is what you can: tilt.
+- **Leave with Back.** Shift + volume + Back puts a tool aside without telling it, and then Schwung's shortcuts on the track buttons stay off until you have opened and left Magic Move again.
 - **Two phones at once:** the one that started last plays. When it stops, the other one takes over.
 - **Guest networks** often keep devices apart. Then the phone doesn't find Move.
 
