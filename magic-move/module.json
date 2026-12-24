@@ -2,7 +2,7 @@
   "id": "magic-move",
   "name": "Magic Move",
   "abbrev": "MGC",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Scan the code with your phone and tilt it: filter, echo and stutter on everything Move plays, or a theremin in the key of your set.",
   "author": "phixofor",
   "license": "MIT",
